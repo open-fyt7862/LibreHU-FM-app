@@ -7,6 +7,9 @@
         <permission name="android.permission.MODIFY_AUDIO_ROUTING" />
         <!-- RDS clock (optional setting): AlarmManager.setTime. -->
         <permission name="android.permission.SET_TIME" />
+        <!-- LibreHU-service API 11: claim the radio input of the sound processor (FYT units). Defined by
+             LibreHU-service as signature|privileged; granted here for a build not signed with the LibreHU key. -->
+        <permission name="org.librehu.permission.AUDIO_SOURCE" />
     </privapp-permissions>
     <!-- Hidden audio patch API (AudioManager.createAudioPatch), as for Jancar's radio app. -->
     <hidden-api-whitelisted-app package="org.librehu.fm" />
