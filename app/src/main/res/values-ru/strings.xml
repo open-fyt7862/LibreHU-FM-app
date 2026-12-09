@@ -282,5 +282,6 @@
     <string name="info_others_hint">Нажмите, чтобы прочитать лицензию.</string>
     <string name="info_close">Закрыть</string>
     <string name="error_radio_source">Магнитола отклонила вход радио: %1$s</string>
+    <string name="source_muted">Звук выключен магнитолой</string>
     <string name="set_audio_external">Вход магнитолы</string>
 </resources>

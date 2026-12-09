@@ -279,5 +279,6 @@
     <string name="info_others_hint">点按一项查看其许可证。</string>
     <string name="info_close">关闭</string>
     <string name="error_radio_source">车机拒绝了收音机输入：%1$s</string>
+    <string name="source_muted">已被车机静音</string>
     <string name="set_audio_external">车机输入</string>
 </resources>

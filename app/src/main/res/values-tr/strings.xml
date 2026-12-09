@@ -280,5 +280,6 @@
     <string name="info_others_hint">Lisansını okumak için birine dokunun.</string>
     <string name="info_close">Kapat</string>
     <string name="error_radio_source">Multimedya ünitesi radyo girişini reddetti: %1$s</string>
+    <string name="source_muted">Multimedya ünitesi sesi kapattı</string>
     <string name="set_audio_external">Multimedya ünitesi girişi</string>
 </resources>

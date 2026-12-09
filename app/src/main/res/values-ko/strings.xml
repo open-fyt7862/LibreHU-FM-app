@@ -279,5 +279,6 @@
     <string name="info_others_hint">항목을 누르면 라이선스를 볼 수 있습니다.</string>
     <string name="info_close">닫기</string>
     <string name="error_radio_source">헤드 유닛이 라디오 입력을 거부했습니다: %1$s</string>
+    <string name="source_muted">헤드 유닛이 음소거함</string>
     <string name="set_audio_external">헤드 유닛 입력</string>
 </resources>

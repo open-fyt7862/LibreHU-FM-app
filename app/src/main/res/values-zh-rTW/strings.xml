@@ -279,5 +279,6 @@
     <string name="info_others_hint">點按一項查看其授權。</string>
     <string name="info_close">關閉</string>
     <string name="error_radio_source">車機拒絕了收音機輸入：%1$s</string>
+    <string name="source_muted">已被車機靜音</string>
     <string name="set_audio_external">車機輸入</string>
 </resources>

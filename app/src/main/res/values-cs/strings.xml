@@ -282,5 +282,6 @@
     <string name="info_others_hint">Klepnutím zobrazíte licenci.</string>
     <string name="info_close">Zavřít</string>
     <string name="error_radio_source">Autorádio odmítlo vstup rádia: %1$s</string>
+    <string name="source_muted">Ztlumeno autorádiem</string>
     <string name="set_audio_external">Vstup autorádia</string>
 </resources>

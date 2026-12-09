@@ -122,7 +122,7 @@ class BridgeProvider : BridgeKitProvider() {
             switch("local_search", s(R.string.set_local_search), st.localSearch, s(R.string.set_local_search_hint)) { v ->
                 update { it.copy(localSearch = v) }
             }
-            if (switchesAntenna(c)) {
+            if (switchesAntenna(c) && !FmService.state.value.externalAudio) {
                 switch("antenna_power", s(R.string.set_antenna_power), st.antennaPower, s(R.string.set_antenna_power_hint)) { v ->
                     update { it.copy(antennaPower = v) }
                 }

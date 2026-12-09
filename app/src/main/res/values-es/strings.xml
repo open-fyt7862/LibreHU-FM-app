@@ -280,5 +280,6 @@
     <string name="info_others_hint">Toca uno para leer su licencia.</string>
     <string name="info_close">Cerrar</string>
     <string name="error_radio_source">La radio del coche rechazó la entrada de radio: %1$s</string>
+    <string name="source_muted">Silenciada por la radio del coche</string>
     <string name="set_audio_external">Entrada de la radio del coche</string>
 </resources>
