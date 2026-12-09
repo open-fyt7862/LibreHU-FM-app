@@ -60,8 +60,8 @@ interface ILibreHuService {
     void setRadioAntenna(boolean on);
     boolean isRadioAntennaOn();
 
-    // API 3 to 10: declared only to keep the transaction numbers of API 11 (same order as LibreHU-service's
-    // ILibreHuService.aidl); this app calls none of them. getBluetooth returns ILibreHuBluetooth there: the same
+    // API 3 to 11: declared only to keep the transaction numbers of API 12 (same order as LibreHU-service's
+    // ILibreHuService.aidl, main-beta cb00095); this app calls none of them but getCapabilities. getBluetooth returns ILibreHuBluetooth there: the same
     // binder on the wire, declared as IBinder here so the Bluetooth parcelables are not needed.
 
     // --- API 3 ---
@@ -95,8 +95,17 @@ interface ILibreHuService {
     Bundle getAudioAdvanced();
     void setAudioAdvanced(in Bundle values);
 
-    // --- API 11: audio source claims (FYT 6315 profile, kernel-5.15/specs/librehu-fyt-profile.md §6.2 of the
-    // UIS7862 project). Permission org.librehu.permission.AUDIO_SOURCE (signature|privileged). ---
+    // --- API 11 (LibreHU-service main-beta) ---
+    Bundle getPlatformInfo();
+    /** One entry per capability key ("mcu.link", "sound.processor"...): a Support name, or "<name>:<reason>". */
+    Bundle getCapabilities();
+    Bundle getCarControls();
+    boolean setCarControl(String id, double value);
+
+    // --- API 12 (proposed): audio source claims (FYT 6315 profile, kernel-5.15/specs/librehu-fyt-profile.md §6.2 of
+    // the UIS7862 project; number to be agreed with LibreHU-service). Offered when getCapabilities() has
+    // "audio.claims" = AVAILABLE or EXPERIMENTAL. Permission org.librehu.permission.AUDIO_SOURCE
+    // (signature|privileged). ---
     const int SOURCE_ANDROID = 0;
     const int SOURCE_AUX = 1;
     const int SOURCE_RADIO = 2;

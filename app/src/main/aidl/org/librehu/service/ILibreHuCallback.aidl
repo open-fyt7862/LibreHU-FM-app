@@ -9,7 +9,7 @@ oneway interface ILibreHuCallback {
     void onKey(int channel, in int[] values, boolean released, boolean learning);
     void onCanData(in byte[] data);
 
-    // --- API 11 (appended: an older service never calls it) ---
+    // --- API 12, proposed with the claims (appended: an older service never calls it) ---
     const int REASON_GRANTED = 0;
     const int REASON_PREEMPTED = 1;
     const int REASON_FOCUS_LOST = 2;

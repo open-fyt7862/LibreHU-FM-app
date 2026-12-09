@@ -37,7 +37,7 @@
 
     <!-- LibreHU-service API (antenna power). Install LibreHU-service first so that this permission is granted. -->
     <uses-permission android:name="org.librehu.permission.HEADUNIT" />
-    <!-- LibreHU-service API 11 (FYT units): claim the radio input of the sound processor. -->
+    <!-- LibreHU-service API 12, proposed (FYT units): claim the radio input of the sound processor. -->
     <uses-permission android:name="org.librehu.permission.AUDIO_SOURCE" />
 
     <queries>
