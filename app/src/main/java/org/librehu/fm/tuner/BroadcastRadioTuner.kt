@@ -137,6 +137,9 @@ class BroadcastRadioTuner private constructor(
     override fun tune(frequency: Float): Boolean {
         val s = session ?: return false
         val target = BroadcastRadioMapping.khz(frequency)
+        // Already there (the service tunes again to what a seek found): a HAL that reports changes only would not
+        // answer, and the wait would time out.
+        if (synchronized(lock) { tuned && freqKhz == target && infoSeq > 0 }) return true
         val (seq, fails) = marks()
         try {
             s.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, target))
