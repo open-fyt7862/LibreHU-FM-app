@@ -58,6 +58,8 @@ import org.librehu.fm.dab.DabStatus
 import org.librehu.fm.dab.dabLine
 import org.librehu.fm.dab.serviceKey
 import org.librehu.fm.headunit.HeadUnitBridge
+import org.librehu.fm.tuner.FmTuner
+import org.librehu.fm.tuner.MtkTuner
 import org.librehu.fm.web.CatalogStore
 import org.librehu.fm.web.WebCatalog
 import org.librehu.fm.web.WebLogos
@@ -70,9 +72,11 @@ import org.librehu.fm.web.WebStation
  * stations ([WebPlayer], main thread): one source at a time, behind the same media session.
  */
 class FmService : Service() {
+    // The FM chip backend. MediaTek only for now; the broadcastradio backend comes with the FYT Stage 3 work.
+    private val tuner: FmTuner = MtkTuner
     private val chip = Executors.newSingleThreadExecutor { r -> Thread(r, "fm-chip") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val audio = FmAudio { mute -> chip.execute { if (state.value.poweredOn) FmNative.setMute(mute) } }
+    private val audio = FmAudio { mute -> chip.execute { if (state.value.poweredOn) tuner.setMute(mute) } }
     private lateinit var store: RadioStore
     private lateinit var logos: StationLogos
     private lateinit var bridge: HeadUnitBridge
@@ -127,8 +131,8 @@ class FmService : Service() {
         val webStations = store.webStations
         _state.update {
             it.copy(
-                available = FmNative.loadError == null,
-                error = FmNative.loadError?.message.orEmpty(),
+                available = tuner.loadError == null,
+                error = tuner.loadError?.message.orEmpty(),
                 frequency = store.frequency,
                 presets = store.presets,
                 stations = store.stations,
@@ -204,11 +208,11 @@ class FmService : Service() {
                     chip.execute {
                         if (!state.value.poweredOn) return@execute
                         if (rds && rdsThread == null) {
-                            FmNative.setRds(true)
+                            tuner.setRds(true)
                             startRds()
                         } else if (!rds && rdsThread != null) {
                             stopRds()
-                            FmNative.setRds(false)
+                            tuner.setRds(false)
                             _state.update {
                                 it.copy(ps = "", radioText = "", song = "", artist = "", callSign = "", pty = 0, tp = false, ta = false)
                             }
@@ -298,7 +302,7 @@ class FmService : Service() {
                 chip.execute {
                     signalPending.set(false)
                     if (!state.value.poweredOn && !standby) return@execute
-                    val sig = FmNative.getSignal()
+                    val sig = tuner.getSignal()
                     _state.update { it.copy(rssi = sig?.getOrNull(0), stereo = sig?.getOrNull(1) == 1) }
                 }
             }
@@ -388,7 +392,7 @@ class FmService : Service() {
             }
 
             ACTION_STOP_SCAN -> {
-                FmNative.stopScan()
+                tuner.stopScan()
             }
 
             ACTION_TOGGLE_PRESET -> {
@@ -647,7 +651,7 @@ class FmService : Service() {
 
     private fun powerOn() =
         chip.execute {
-            if (FmNative.loadError != null) return@execute
+            if (tuner.loadError != null) return@execute
             if (standby) {
                 resumeFromStandby()
                 return@execute
@@ -660,20 +664,20 @@ class FmService : Service() {
             setBusy(true)
             val mode = settings.value.audioMode
             audio.preparePatch(mode)
-            if (!deviceOpen) deviceOpen = FmNative.openDev()
+            if (!deviceOpen) deviceOpen = tuner.openDev()
             val freq = state.value.frequency
-            var powered = deviceOpen && FmNative.powerUp(Band.mhz(freq))
+            var powered = deviceOpen && tuner.powerUp(Band.mhz(freq))
             if (deviceOpen && !powered) {
                 // The combo chip's FM function may not be up yet (WMT): close, wait, open again and retry once.
                 Log.w(TAG, "powerUp failed, retrying")
-                FmNative.closeDev()
+                tuner.closeDev()
                 Thread.sleep(POWER_UP_RETRY_MS)
-                deviceOpen = FmNative.openDev()
-                powered = deviceOpen && FmNative.powerUp(Band.mhz(freq))
+                deviceOpen = tuner.openDev()
+                powered = deviceOpen && tuner.powerUp(Band.mhz(freq))
             }
             if (!powered) {
                 val opened = deviceOpen
-                if (opened) FmNative.closeDev()
+                if (opened) tuner.closeDev()
                 deviceOpen = false
                 audio.stop()
                 abandonFocus()
@@ -681,10 +685,10 @@ class FmService : Service() {
                 return@execute
             }
             bridge.onRadioOn()
-            FmNative.setRds(settings.value.rds)
+            tuner.setRds(settings.value.rds)
             // Tune once powered, like Jancar (powerUp in 100 kHz units, tune in 10 kHz units on the AC8257).
-            FmNative.tune(Band.mhz(freq))
-            FmNative.setMute(false)
+            tuner.tune(Band.mhz(freq))
+            tuner.setMute(false)
             // The chip starts in stereo.
             monoSet = false
             applyReception()
@@ -711,10 +715,10 @@ class FmService : Service() {
         if (state.value.announcing) endAnnouncement()
         stopRds()
         audio.stop()
-        FmNative.setRds(false)
-        FmNative.powerDown(0)
+        tuner.setRds(false)
+        tuner.powerDown(0)
         if (deviceOpen) {
-            FmNative.closeDev()
+            tuner.closeDev()
             deviceOpen = false
         }
         clearFmPreStop()
@@ -753,7 +757,7 @@ class FmService : Service() {
     /** Another source plays: sound off and focus given back; chip, RDS and antenna kept (chip thread). */
     private fun enterStandby() {
         audio.stop()
-        FmNative.setMute(true)
+        tuner.setMute(true)
         abandonFocus()
         standby = true
         _state.update { it.copy(poweredOn = false, standby = true, busy = false, audioPath = FmAudio.Path.NONE) }
@@ -768,7 +772,7 @@ class FmService : Service() {
             return
         }
         standby = false
-        FmNative.setMute(false)
+        tuner.setMute(false)
         audio.start(settings.value.audioMode)
         _state.update { it.copy(poweredOn = true, standby = false, error = "", audioPath = audio.path) }
     }
@@ -786,7 +790,7 @@ class FmService : Service() {
         if (!settings.value.trafficAnnouncements || state.value.announcing || taBlocked) return
         if (standby) {
             if (!requestTaFocus()) return
-            FmNative.setMute(false)
+            tuner.setMute(false)
             audio.start(settings.value.audioMode)
         } else if (state.value.poweredOn) {
             taVolume = audio.volume
@@ -812,7 +816,7 @@ class FmService : Service() {
 
     private fun endAnnouncement() {
         if (standby) {
-            FmNative.setMute(true)
+            tuner.setMute(true)
             audio.stop()
             abandonTaFocus()
             _state.update { it.copy(announcing = false, audioPath = FmAudio.Path.NONE) }
@@ -856,10 +860,10 @@ class FmService : Service() {
     /** Forced mono and seek / scan threshold of the settings, after each power-up and change (chip thread). */
     private fun applyReception() {
         val s = settings.value
-        val monoOk = if (s.forceMono || monoSet) FmNative.setForceMono(s.forceMono) else true
+        val monoOk = if (s.forceMono || monoSet) tuner.setForceMono(s.forceMono) else true
         monoSet = s.forceMono && monoOk
         if (s.localSearch || searchSet) {
-            FmNative.setSearchThreshold(if (s.localSearch) FmNative.SEARCH_LOCAL else FmNative.SEARCH_DX)
+            tuner.setSearchThreshold(if (s.localSearch) FmTuner.SEARCH_LOCAL else FmTuner.SEARCH_DX)
             searchSet = s.localSearch
         }
         _state.update { it.copy(monoUnsupported = s.forceMono && !monoOk) }
@@ -951,14 +955,14 @@ class FmService : Service() {
      * the audio is ducked to nothing (focus loss mutes the chip on the hardware path).
      */
     private fun unmuteAfterTune() {
-        if (audio.volume > 0f) FmNative.setMute(false)
+        if (audio.volume > 0f) tuner.setMute(false)
     }
 
     private fun tune(frequency: Int) =
         chip.execute {
             val f = Band.clamp(frequency)
             if (state.value.poweredOn || standby) {
-                if (!FmNative.tune(Band.mhz(f))) Log.w(TAG, "tune $f failed")
+                if (!tuner.tune(Band.mhz(f))) Log.w(TAG, "tune $f failed")
                 unmuteAfterTune()
             }
             setFrequency(f)
@@ -968,10 +972,10 @@ class FmService : Service() {
         chip.execute {
             if (!state.value.poweredOn) return@execute
             setBusy(true)
-            val found = FmNative.seek(Band.mhz(state.value.frequency), up)
+            val found = tuner.seek(Band.mhz(state.value.frequency), up)
             val f = (found * 10).roundToInt()
             if (f in Band.MIN..Band.MAX) {
-                FmNative.tune(Band.mhz(f))
+                tuner.tune(Band.mhz(f))
                 setFrequency(f)
             }
             unmuteAfterTune()
@@ -982,9 +986,9 @@ class FmService : Service() {
         chip.execute {
             if (!state.value.poweredOn) return@execute
             _state.update { it.copy(scanning = true) }
-            FmNative.setRds(false)
-            val found = FmNative.autoScan()
-            FmNative.setRds(settings.value.rds)
+            tuner.setRds(false)
+            val found = tuner.autoScan()
+            tuner.setRds(settings.value.rds)
             val stations =
                 found
                     ?.map { it.toInt() }
@@ -994,7 +998,7 @@ class FmService : Service() {
                     .orEmpty()
             if (stations.isNotEmpty()) store.stations = stations
             val target = stations.firstOrNull()?.frequency ?: state.value.frequency
-            FmNative.tune(Band.mhz(target))
+            tuner.tune(Band.mhz(target))
             unmuteAfterTune()
             _state.update { it.copy(scanning = false, stations = stations.ifEmpty { it.stations }) }
             setFrequency(target)
@@ -1060,8 +1064,8 @@ class FmService : Service() {
 
     /** Band, step, limits and de-emphasis of [r] for the native library (chip thread). */
     private fun applyRegion(r: Region) {
-        if (FmNative.loadError != null) return
-        FmNative.setRegion(r.chipBand, r.step, r.min, r.max, r.deemphasis75)
+        if (tuner.loadError != null) return
+        tuner.setRegion(r.chipBand, r.step, r.min, r.max, r.deemphasis75)
         Log.i(TAG, "band plan ${r.name}: ${Band.format(r.min)}-${Band.format(r.max)} MHz, step ${r.step * 100} kHz, " +
             "de-emphasis ${if (r.deemphasis75) 75 else 50} µs")
     }
@@ -1076,7 +1080,7 @@ class FmService : Service() {
     // --- RDS -----------------------------------------------------------------------------------------------------
 
     private fun startRds() {
-        if (!settings.value.rds || FmNative.isRdsSupport() != 1) return
+        if (!settings.value.rds || tuner.isRdsSupport() != 1) return
         var lastPs = ""
         // Last radiotext, one character per byte: the RT+ tags give positions in it.
         var rt = ""
@@ -1089,21 +1093,21 @@ class FmService : Service() {
         rdsThread =
             Thread({
                 while (rdsThread === Thread.currentThread()) {
-                    val events = FmNative.readRds().toInt()
+                    val events = tuner.readRds().toInt()
                     val set = settings.value
                     if (state.value.frequency != ertFrequency) {
                         ert.reset()
                         ertFrequency = state.value.frequency
                     }
-                    if (events and FmNative.RDS_EVENT_PROGRAMNAME != 0) {
-                        val ps = FmNative.getPs()?.let { RdsText.clean(RdsText.decode(it)) }.orEmpty()
+                    if (events and FmTuner.RDS_EVENT_PROGRAMNAME != 0) {
+                        val ps = tuner.getPs()?.let { RdsText.clean(RdsText.decode(it)) }.orEmpty()
                         _state.update { it.copy(ps = ps) }
                         // Same name twice in a row: not a half-received or scrolling one.
                         if (set.rdsPresetNames && ps.isNotBlank() && ps == lastPs) namePreset(ps)
                         lastPs = ps
                     }
-                    if ((set.radioText || set.rtPlus) && events and FmNative.RDS_EVENT_LAST_RADIOTEXT != 0) {
-                        FmNative.getLrText()?.let(RdsText::decode)?.let { text ->
+                    if ((set.radioText || set.rtPlus) && events and FmTuner.RDS_EVENT_LAST_RADIOTEXT != 0) {
+                        tuner.getLrText()?.let(RdsText::decode)?.let { text ->
                             // A new text: the tags received for the last one do not fit it, wait for its own.
                             if (text != rt) _state.update { it.copy(song = "", artist = "") }
                             rt = text
@@ -1111,7 +1115,7 @@ class FmService : Service() {
                         }
                     }
                     if (set.radioText || set.rtPlus) {
-                        FmNative.readRdsGroups()?.let { groups ->
+                        tuner.readRdsGroups()?.let { groups ->
                             if (ert.feed(groups)) {
                                 if (set.radioText && ert.text.isNotBlank()) _state.update { it.copy(radioText = ert.text) }
                                 // eRT+: artist and title tagged in the eRT, preferred to those of the RT+.
@@ -1124,19 +1128,19 @@ class FmService : Service() {
                     }
                     // RT+ (tags given by the driver once the radiotext is stable): artist and title of the song.
                     val ertPlus = ert.title.isNotEmpty() || ert.artist.isNotEmpty()
-                    if (set.rtPlus && !ertPlus && events and FmNative.RDS_EVENT_RTP_TAG != 0) {
-                        val item = FmNative.getRtPlus()?.let { RdsText.rtPlus(rt, it) }
+                    if (set.rtPlus && !ertPlus && events and FmTuner.RDS_EVENT_RTP_TAG != 0) {
+                        val item = tuner.getRtPlus()?.let { RdsText.rtPlus(rt, it) }
                         _state.update { it.copy(song = item?.first.orEmpty(), artist = item?.second.orEmpty()) }
                         if (item != null) heard(item.first, item.second)
                     }
-                    if (set.rdsClock && events and FmNative.RDS_EVENT_UTCDATETIME != 0) {
-                        FmNative.getClockTime()?.let(::clockTime)
+                    if (set.rdsClock && events and FmTuner.RDS_EVENT_UTCDATETIME != 0) {
+                        tuner.getClockTime()?.let(::clockTime)
                     }
                     val infoEvents =
-                        FmNative.RDS_EVENT_FLAGS or FmNative.RDS_EVENT_PI_CODE or FmNative.RDS_EVENT_PTY_CODE or
-                            FmNative.RDS_EVENT_PROGRAMNAME
+                        FmTuner.RDS_EVENT_FLAGS or FmTuner.RDS_EVENT_PI_CODE or FmTuner.RDS_EVENT_PTY_CODE or
+                            FmTuner.RDS_EVENT_PROGRAMNAME
                     if (events and infoEvents != 0) {
-                        FmNative.getRdsInfo()?.takeIf { it.size >= 4 }?.let { info ->
+                        tuner.getRdsInfo()?.takeIf { it.size >= 4 }?.let { info ->
                             // US stations: call letters from the PI code (RBDS, NRSC-4-B annex D).
                             val call = if (Rbds.appliesTo(set.countryCode)) Rbds.callSign(info[0]) else ""
                             // PTY 31: alarm (RDS) / emergency (RBDS), whatever the PTY display setting.
@@ -1163,7 +1167,7 @@ class FmService : Service() {
                             }
                         }
                     }
-                    if (set.af && events and FmNative.RDS_EVENT_AF != 0) followAf()
+                    if (set.af && events and FmTuner.RDS_EVENT_AF != 0) followAf()
                     try {
                         Thread.sleep(RDS_POLL_MS)
                     } catch (_: InterruptedException) {
@@ -1177,7 +1181,7 @@ class FmService : Service() {
     private fun followAf() =
         chip.execute {
             if (!state.value.poweredOn) return@execute
-            val raw = FmNative.activeAf().toInt() and 0xFFFF
+            val raw = tuner.activeAf().toInt() and 0xFFFF
             val f = if (raw > Band.MAX * 2) raw / 10 else raw
             if (f in Band.MIN..Band.MAX && f != state.value.frequency) {
                 Log.i(TAG, "RDS AF: ${state.value.frequency} -> $f")

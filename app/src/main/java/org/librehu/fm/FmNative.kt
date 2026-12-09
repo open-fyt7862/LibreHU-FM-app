@@ -2,7 +2,7 @@ package org.librehu.fm
 
 /**
  * MediaTek FM driver (`/dev/fm`) through the AOSP FM JNI (`src/main/cpp/fmr`). Frequencies are in MHz.
- * Not thread safe: call from [FmTuner]'s thread only (except [stopScan]).
+ * Not thread safe: call from the service's chip thread ([org.librehu.fm.tuner.MtkTuner]) only (except [stopScan]).
  */
 object FmNative {
     /** Null when the library or the driver configuration could not be loaded. */
