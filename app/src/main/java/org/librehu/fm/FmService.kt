@@ -672,6 +672,12 @@ class FmService : Service() {
                 return@execute
             }
             if (state.value.poweredOn) return@execute
+            // The head unit may be reached asynchronously: know whether it switches the radio's input before starting.
+            bridge.awaitReady(BRIDGE_READY_MS)
+            if (audio.external != bridge.externalRadioAudio) {
+                audio.external = bridge.externalRadioAudio
+                _state.update { it.copy(externalAudio = audio.external) }
+            }
             if (!bridge.managesAudioFocus && !requestFocus()) {
                 fail(getString(R.string.error_focus))
                 return@execute
@@ -1465,6 +1471,9 @@ class FmService : Service() {
     companion object {
         private const val TAG = "LibreHU-FM"
         private const val POWER_UP_RETRY_MS = 600L
+
+        /** Longest wait for the head-unit bridge (a bound service) before the first power-up. */
+        private const val BRIDGE_READY_MS = 2_000L
         private const val CHANNEL_ID = "radio"
         private const val NOTIFICATION_ID = 1
         private const val RDS_POLL_MS = 200L

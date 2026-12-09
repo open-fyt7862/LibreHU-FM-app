@@ -60,6 +60,12 @@ interface HeadUnitBridge {
 
     fun setRadioSourceListener(listener: RadioSourceListener?) {}
 
+    /**
+     * Called on the radio's chip thread before each power-up: a bridge whose head unit is reached asynchronously (a
+     * bound service) waits here, at most [timeoutMs], so that [externalRadioAudio] and [managesAudioFocus] are known.
+     */
+    fun awaitReady(timeoutMs: Long) {}
+
     companion object {
         fun create(context: Context): HeadUnitBridge = NoHeadUnit
     }
