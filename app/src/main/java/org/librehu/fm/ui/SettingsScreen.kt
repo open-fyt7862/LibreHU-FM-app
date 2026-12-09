@@ -191,7 +191,8 @@ fun SettingsScreen(
                     SwitchRow(stringResource(R.string.set_local_search), s.localSearch, stringResource(R.string.set_local_search_hint)) { on ->
                         update { it.copy(localSearch = on) }
                     }
-                    if (antenna) {
+                    // Not where the head unit switches the tuner's input (FYT): the antenna is its business there.
+                    if (antenna && !radio.externalAudio) {
                         SwitchRow(stringResource(R.string.set_antenna_power), s.antennaPower, stringResource(R.string.set_antenna_power_hint)) { on ->
                             update { it.copy(antennaPower = on) }
                         }

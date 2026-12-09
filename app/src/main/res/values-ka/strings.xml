@@ -280,5 +280,6 @@
     <string name="info_others_hint">შეეხეთ ერთ-ერთს მისი ლიცენზიის წასაკითხად.</string>
     <string name="info_close">დახურვა</string>
     <string name="error_radio_source">მაგნიტოლამ უარყო რადიოს შესასვლელი: %1$s</string>
+    <string name="source_muted">დადუმებულია მაგნიტოლის მიერ</string>
     <string name="set_audio_external">მაგნიტოლის შესასვლელი</string>
 </resources>

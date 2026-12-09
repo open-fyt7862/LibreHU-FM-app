@@ -280,5 +280,6 @@
     <string name="info_others_hint">Tik er een aan om de licentie te lezen.</string>
     <string name="info_close">Sluiten</string>
     <string name="error_radio_source">De autoradio weigerde de radio-ingang: %1$s</string>
+    <string name="source_muted">Gedempt door de autoradio</string>
     <string name="set_audio_external">Ingang van de autoradio</string>
 </resources>

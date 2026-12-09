@@ -45,6 +45,8 @@ data class RadioState(
     val audioPath: FmAudio.Path = FmAudio.Path.NONE,
     /** The head unit switches the radio's sound itself (FmAudio.Path.EXTERNAL): the audio-path setting is hidden. */
     val externalAudio: Boolean = false,
+    /** The head unit holds the radio input muted for now (call, prompt): [externalAudio] only. */
+    val sourceMuted: Boolean = false,
     /** Signal of the tuned station in dBm (null: unknown) and stereo reception. */
     val rssi: Int? = null,
     val stereo: Boolean = false,

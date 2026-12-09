@@ -99,6 +99,7 @@ private fun statusLine(s: RadioState): String =
         s.announcing -> stringResource(R.string.ta_announcing)
         s.scanning -> stringResource(R.string.scanning)
         s.standby -> stringResource(R.string.ta_standby)
+        s.sourceMuted -> stringResource(R.string.source_muted)
         s.nowPlaying.isNotBlank() -> s.nowPlaying
         !s.poweredOn -> stringResource(R.string.off)
         else -> ""

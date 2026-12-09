@@ -279,5 +279,6 @@
     <string name="info_others_hint">แตะรายการเพื่ออ่านสัญญาอนุญาต</string>
     <string name="info_close">ปิด</string>
     <string name="error_radio_source">เครื่องเสียงรถปฏิเสธอินพุตวิทยุ: %1$s</string>
+    <string name="source_muted">เครื่องเสียงรถปิดเสียงอยู่</string>
     <string name="set_audio_external">อินพุตเครื่องเสียงรถ</string>
 </resources>

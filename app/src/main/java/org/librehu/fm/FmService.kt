@@ -781,6 +781,7 @@ class FmService : Service() {
                 busy = false,
                 audioPath = FmAudio.Path.NONE,
                 rssi = null,
+                sourceMuted = false,
                 stereo = false,
                 alarm = false,
             )
@@ -1320,6 +1321,10 @@ class FmService : Service() {
                     }
                     fail(getString(R.string.error_radio_source, reason))
                 }
+
+            override fun onRadioSourceMuted(muted: Boolean) {
+                _state.update { it.copy(sourceMuted = muted && it.poweredOn) }
+            }
         }
 
     // --- Audio focus ---------------------------------------------------------------------------------------------

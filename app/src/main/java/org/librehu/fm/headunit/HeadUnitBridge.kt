@@ -59,6 +59,12 @@ interface HeadUnitBridge {
 
         /** The head unit could not switch its input (sound processor error): shown; the tuner rests, the claim stays. */
         fun onRadioSourceError(reason: String)
+
+        /**
+         * The head unit muted the radio input for a moment ([muted] true: a call, a navigation prompt, a transient
+         * mute) or gave it back (false). The tuner keeps running; only shown.
+         */
+        fun onRadioSourceMuted(muted: Boolean) {}
     }
 
     fun setRadioSourceListener(listener: RadioSourceListener?) {}

@@ -283,5 +283,6 @@
     <string name="info_others_hint">Tap one to read its licence.</string>
     <string name="info_close">Close</string>
     <string name="error_radio_source">The head unit refused the radio input: %1$s</string>
+    <string name="source_muted">Muted by the head unit</string>
     <string name="set_audio_external">Head unit input</string>
 </resources>
