@@ -279,4 +279,6 @@
     <string name="info_others">दूसरी परियोजनाओं का कोड, संसाधन और डेटा</string>
     <string name="info_others_hint">लाइसेंस पढ़ने के लिए किसी एक पर टैप करें।</string>
     <string name="info_close">बंद करें</string>
+    <string name="error_radio_source">हेड यूनिट ने रेडियो इनपुट अस्वीकार किया: %1$s</string>
+    <string name="set_audio_external">हेड यूनिट इनपुट</string>
 </resources>

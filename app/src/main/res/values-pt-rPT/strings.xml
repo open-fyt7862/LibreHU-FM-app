@@ -279,4 +279,6 @@
     <string name="info_others">Código, recursos e dados de outros projetos</string>
     <string name="info_others_hint">Toque num para ler a licença.</string>
     <string name="info_close">Fechar</string>
+    <string name="error_radio_source">O auto-rádio recusou a entrada do rádio: %1$s</string>
+    <string name="set_audio_external">Entrada do auto-rádio</string>
 </resources>

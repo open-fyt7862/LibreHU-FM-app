@@ -127,16 +127,19 @@ class BridgeProvider : BridgeKitProvider() {
                     update { it.copy(antennaPower = v) }
                 }
             }
-            section(s(R.string.set_audio))
-            pick("audio_mode", s(R.string.set_audio), st.audioMode, s(R.string.set_audio_hint), label = {
-                s(
-                    when (it) {
-                        AudioMode.AUTO -> R.string.set_audio_auto
-                        AudioMode.PATCH -> R.string.set_audio_patch
-                        AudioMode.RENDER -> R.string.set_audio_render
-                    },
-                )
-            }) { v -> update { it.copy(audioMode = v) } }
+            // Hidden where the head unit switches the radio's input itself (no audio path to choose).
+            if (!FmService.state.value.externalAudio) {
+                section(s(R.string.set_audio))
+                pick("audio_mode", s(R.string.set_audio), st.audioMode, s(R.string.set_audio_hint), label = {
+                    s(
+                        when (it) {
+                            AudioMode.AUTO -> R.string.set_audio_auto
+                            AudioMode.PATCH -> R.string.set_audio_patch
+                            AudioMode.RENDER -> R.string.set_audio_render
+                        },
+                    )
+                }) { v -> update { it.copy(audioMode = v) } }
+            }
             section(s(R.string.set_web))
             pick("web_quality", s(R.string.set_web), st.webQuality, s(R.string.set_web_quality_hint), label = {
                 s(if (it == WebQuality.BEST) R.string.set_web_best else R.string.set_web_eco)

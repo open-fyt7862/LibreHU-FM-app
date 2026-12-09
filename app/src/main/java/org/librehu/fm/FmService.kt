@@ -60,6 +60,7 @@ import org.librehu.fm.dab.serviceKey
 import org.librehu.fm.headunit.HeadUnitBridge
 import org.librehu.fm.tuner.FmTuner
 import org.librehu.fm.tuner.MtkTuner
+import org.librehu.fm.tuner.Tuners
 import org.librehu.fm.web.CatalogStore
 import org.librehu.fm.web.WebCatalog
 import org.librehu.fm.web.WebLogos
@@ -72,11 +73,21 @@ import org.librehu.fm.web.WebStation
  * stations ([WebPlayer], main thread): one source at a time, behind the same media session.
  */
 class FmService : Service() {
-    // The FM chip backend. MediaTek only for now; the broadcastradio backend comes with the FYT Stage 3 work.
-    private val tuner: FmTuner = MtkTuner
+    // The FM chip backend, chosen once in onCreate (Tuners.select): MediaTek /dev/fm, or Android's broadcastradio HAL.
+    private lateinit var tuner: FmTuner
     private val chip = Executors.newSingleThreadExecutor { r -> Thread(r, "fm-chip") }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val audio = FmAudio { mute -> chip.execute { if (state.value.poweredOn) tuner.setMute(mute) } }
+    private val audio: FmAudio =
+        FmAudio { mute ->
+            chip.execute {
+                if (!state.value.poweredOn) return@execute
+                // External input (FYT): the head unit mutes it; otherwise the chip itself.
+                if (audio.external) bridge.setRadioMuted(mute) else tuner.setMute(mute)
+            }
+        }
+
+    /** The head unit put the radio to sleep (ACC off) while it kept the claim (chip thread). */
+    private var suspended = false
     private lateinit var store: RadioStore
     private lateinit var logos: StationLogos
     private lateinit var bridge: HeadUnitBridge
@@ -120,12 +131,15 @@ class FmService : Service() {
         logos = StationLogos(this)
         settings = RadioSettings.get(this)
         audioManager = getSystemService(AudioManager::class.java)
+        tuner = Tuners.select(this)
         // An earlier version sent AudioFmPreStop=1 at each stop, which mutes the media of the whole unit until reboot.
         chip.execute { clearFmPreStop() }
         // Band plan before any power-up (queued first on the chip thread).
         chip.execute { applyRegion(settings.value.band) }
         bridge = HeadUnitBridge.create(this)
         bridge.setAntennaPower(settings.value.antennaPower)
+        audio.external = bridge.externalRadioAudio
+        bridge.setRadioSourceListener(radioSourceListener)
         dab = DabRadio.get(this)
         dab.announcements = settings.value.trafficAnnouncements
         val webStations = store.webStations
@@ -133,6 +147,7 @@ class FmService : Service() {
             it.copy(
                 available = tuner.loadError == null,
                 error = tuner.loadError?.message.orEmpty(),
+                externalAudio = audio.external,
                 frequency = store.frequency,
                 presets = store.presets,
                 stations = store.stations,
@@ -662,6 +677,13 @@ class FmService : Service() {
                 return@execute
             }
             setBusy(true)
+            // External input (FYT): take it first, muted, so nothing else is heard switching over.
+            if (audio.external) {
+                bridge.claimRadioSource()?.let { reason ->
+                    fail(getString(R.string.error_radio_source, reason))
+                    return@execute
+                }
+            }
             val mode = settings.value.audioMode
             audio.preparePatch(mode)
             if (!deviceOpen) deviceOpen = tuner.openDev()
@@ -681,6 +703,8 @@ class FmService : Service() {
                 deviceOpen = false
                 audio.stop()
                 abandonFocus()
+                // Gives the external input back (onRadioOff releases the claim).
+                if (audio.external) bridge.onRadioOff()
                 fail(getString(if (opened) R.string.error_power_up else R.string.error_open))
                 return@execute
             }
@@ -689,6 +713,8 @@ class FmService : Service() {
             // Tune once powered, like Jancar (powerUp in 100 kHz units, tune in 10 kHz units on the AC8257).
             tuner.tune(Band.mhz(freq))
             tuner.setMute(false)
+            if (audio.external) bridge.setRadioMuted(false)
+            suspended = false
             // The chip starts in stereo.
             monoSet = false
             applyReception()
@@ -725,6 +751,7 @@ class FmService : Service() {
         bridge.onRadioOff()
         abandonFocus()
         standby = false
+        suspended = false
         _state.update {
             it.copy(
                 poweredOn = false,
@@ -946,6 +973,8 @@ class FmService : Service() {
      * (a 0 without a pending mute does nothing).
      */
     private fun clearFmPreStop() {
+        // MediaTek audio HAL parameter: meaningless to another platform's HAL.
+        if (tuner !== MtkTuner) return
         repeat(FM_PRESTOP_CLEARS) { audioManager.setParameters("AudioFmPreStop=0") }
     }
 
@@ -1215,6 +1244,40 @@ class FmService : Service() {
         t?.interrupt()
         t?.join(500)
     }
+
+    // --- External radio input (head unit switches it: FYT UIS7862 with LibreHU-service) --------------------------
+
+    private val radioSourceListener =
+        object : HeadUnitBridge.RadioSourceListener {
+            override fun onRadioSourceLost() {
+                Log.i(TAG, "radio input taken by another source: radio stopped")
+                powerOff(keepTa = false)
+            }
+
+            override fun onRadioSuspended() =
+                chip.execute {
+                    if (!state.value.poweredOn || suspended) return@execute
+                    // Sleep: tuner off, claim and the session's state kept for the resume.
+                    Log.i(TAG, "head unit asleep: tuner off")
+                    stopRds()
+                    tuner.powerDown(0)
+                    suspended = true
+                }
+
+            override fun onRadioResumed() =
+                chip.execute {
+                    if (!suspended) return@execute
+                    suspended = false
+                    val f = state.value.frequency
+                    Log.i(TAG, "head unit awake: back on ${Band.format(f)}")
+                    if (!tuner.powerUp(Band.mhz(f))) {
+                        fail(getString(R.string.error_power_up))
+                        return@execute
+                    }
+                    bridge.setRadioMuted(false)
+                    startRds()
+                }
+        }
 
     // --- Audio focus ---------------------------------------------------------------------------------------------
 

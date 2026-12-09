@@ -95,6 +95,9 @@ dependencies {
     implementation(project(":engine"))
     implementation(project(":usb-android"))
     implementation(project(":audio"))
+    // Broadcastradio tuner (FYT UIS7862 with the open TEF668x HAL, and any unit with a radio HAL): the framework's
+    // android.hardware.radio classes at runtime; these stand-ins only to compile.
+    compileOnly(project(":radio-stubs"))
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }
