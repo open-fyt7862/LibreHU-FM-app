@@ -1,5 +1,7 @@
 package org.librehu.service;
 
+import android.os.Bundle;
+
 import org.librehu.service.ILibreHuCallback;
 
 /**
@@ -57,4 +59,57 @@ interface ILibreHuService {
     /** Radio antenna power (GPIO 110 + MCU 0x43), requested by the radio app while it plays. Cut at ACC off. */
     void setRadioAntenna(boolean on);
     boolean isRadioAntennaOn();
+
+    // API 3 to 10: declared only to keep the transaction numbers of API 11 (same order as LibreHU-service's
+    // ILibreHuService.aidl); this app calls none of them. getBluetooth returns ILibreHuBluetooth there: the same
+    // binder on the wire, declared as IBinder here so the Bluetooth parcelables are not needed.
+
+    // --- API 3 ---
+    IBinder getBluetooth();
+
+    // --- API 4 ---
+    Bundle getObdValues();
+    int getObdState();
+    String getMcuProtocol();
+
+    // --- API 5 ---
+    void resetSoc();
+
+    // --- API 6 ---
+    void setAudioSource(int source);
+    int getAudioSource();
+
+    // --- API 7 ---
+    void runKeyAction(String action);
+
+    // --- API 8 ---
+    Bundle getObdBattery();
+    Bundle getObdCarValues();
+
+    // --- API 9 ---
+    int getAndroidInputGain();
+    void setAndroidInputGain(int db);
+    Bundle getBoardInfo();
+
+    // --- API 10 ---
+    Bundle getAudioAdvanced();
+    void setAudioAdvanced(in Bundle values);
+
+    // --- API 11: audio source claims (FYT 6315 profile, kernel-5.15/specs/librehu-fyt-profile.md §6.2 of the
+    // UIS7862 project). Permission org.librehu.permission.AUDIO_SOURCE (signature|privileged). ---
+    const int SOURCE_ANDROID = 0;
+    const int SOURCE_AUX = 1;
+    const int SOURCE_RADIO = 2;
+    const int SOURCE_BT_AUDIO = 3;
+    const int SOURCE_PHONE = 4;
+    const int CLAIM_ERR_BAD_SOURCE = -1;
+    const int CLAIM_ERR_HW = -2;
+    const int CLAIM_ERR_NOT_POWERED = -3;
+    const int CLAIM_ERR_DENIED = -4;
+    const int CLAIM_FLAG_START_MUTED = 1;
+
+    /** A claim id > 0, or one of the CLAIM_ERR_* values. The claim ends when token dies. */
+    int claimAudioSource(int source, IBinder token, int flags);
+    void releaseAudioSource(int claimId);
+    void setClaimMuted(int claimId, boolean muted);
 }
