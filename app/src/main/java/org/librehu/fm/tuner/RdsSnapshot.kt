@@ -67,7 +67,11 @@ data class RdsSnapshot(
             if (old.pty != new.pty) e = e or FmTuner.RDS_EVENT_PTY_CODE
             if (old.ps != new.ps) e = e or FmTuner.RDS_EVENT_PROGRAMNAME
             if (old.rt != new.rt) e = e or FmTuner.RDS_EVENT_LAST_RADIOTEXT
-            if (old.title != new.title || old.artist != new.artist) e = e or FmTuner.RDS_EVENT_RTP_TAG
+            // A new radiotext that still carries the title (the service clears the song on a new text, and the tag
+            // positions moved): the tags count as new too.
+            if (old.title != new.title || old.artist != new.artist || (old.rt != new.rt && new.rtPlusTags() != null)) {
+                e = e or FmTuner.RDS_EVENT_RTP_TAG
+            }
             if (!old.clock.contentEquals(new.clock)) e = e or FmTuner.RDS_EVENT_UTCDATETIME
             return e
         }

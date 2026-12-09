@@ -28,6 +28,15 @@ class RdsSnapshotTest {
     }
 
     @Test
+    fun aNewRadiotextWithTheSameSongRaisesTheTagsToo() {
+        val old = base.copy(title = "Fireflies", artist = "OWL CITY")
+        val new = old.copy(rt = "Now: Fireflies by OWL CITY")
+        assertEquals(FmTuner.RDS_EVENT_LAST_RADIOTEXT or FmTuner.RDS_EVENT_RTP_TAG, RdsSnapshot.events(old, new))
+        // No song in either: only the text.
+        assertEquals(FmTuner.RDS_EVENT_LAST_RADIOTEXT, RdsSnapshot.events(base, base.copy(rt = "news")))
+    }
+
+    @Test
     fun rtPlusTagsRoundTripThroughTheServiceDecoder() {
         val s = base.copy(title = "Fireflies", artist = "OWL CITY")
         val tags = s.rtPlusTags()!!

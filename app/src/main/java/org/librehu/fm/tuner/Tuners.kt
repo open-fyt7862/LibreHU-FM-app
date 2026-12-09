@@ -8,6 +8,11 @@ import java.io.File
 object Tuners {
     enum class Choice { MEDIATEK, BROADCAST_RADIO }
 
+    /** The backend the radio service picked, for the journal; null before the service first started. */
+    @Volatile
+    var current: FmTuner? = null
+        private set
+
     /**
      * Rules, in order:
      * 1. the open TEF668x broadcastradio HAL (FYT UIS7862, Stage 3): broadcastradio. Checked first because such a unit
@@ -34,6 +39,7 @@ object Tuners {
         val devFm = File("/dev/fm").exists()
         val choice = choose(probe != null, probe?.isTef668x == true, MtkTuner.loadError == null, devFm)
         val tuner = if (choice == Choice.BROADCAST_RADIO) BroadcastRadioTuner.create(probe) else MtkTuner
+        current = tuner
         Log.i("LibreHU-FM", "tuner: ${tuner.name} (broadcastradio=${probe != null}, tef668x=${probe?.isTef668x}, /dev/fm=$devFm)")
         return tuner
     }

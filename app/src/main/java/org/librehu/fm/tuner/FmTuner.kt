@@ -84,6 +84,9 @@ interface FmTuner {
     /** RDS clock of the last data read: [year, month, day, hour, minute (UTC), offset sign (1 = minus), half hours]. */
     fun getClockTime(): IntArray?
 
+    /** The service is going away: close everything and stop the backend's own threads. Nothing to do on MediaTek. */
+    fun release() {}
+
     companion object {
         /** Search thresholds: the driver's default (about -4 dBµV) and about 25 dBµV for strong (local) stations only. */
         const val SEARCH_DX = -296

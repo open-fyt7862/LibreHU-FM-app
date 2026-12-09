@@ -35,5 +35,7 @@ class TunersTest {
     fun nothingFoundFallsBackToMediatekAndItsError() {
         assertEquals(Choice.MEDIATEK, choose())
         assertEquals(Choice.MEDIATEK, choose(mtk = true))
+        // /dev/fm without the library: MediaTek, which reports the library error.
+        assertEquals(Choice.MEDIATEK, choose(devFm = true))
     }
 }
