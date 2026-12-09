@@ -29,6 +29,37 @@ interface HeadUnitBridge {
      */
     val managesAudioFocus: Boolean get() = false
 
+    /**
+     * True when the tuner's sound reaches the speakers through an analog input of the sound processor that the head
+     * unit switches (FYT UIS7862 with LibreHU-service): the app plays nothing for the radio ([org.librehu.fm.FmAudio]
+     * path EXTERNAL), claims the input with [claimRadioSource] and mutes it with [setRadioMuted]. Such a bridge also
+     * sets [managesAudioFocus], since the head unit holds the focus for its input.
+     */
+    val externalRadioAudio: Boolean get() = false
+
+    /**
+     * Before the tuner powers up: take the radio input, muted until [setRadioMuted] (false) after the first tune.
+     * Null when granted; otherwise the reason it was refused, shown to the user.
+     */
+    fun claimRadioSource(): String? = null
+
+    /** Mute or unmute the claimed radio input (ducking, or the first tune done). */
+    fun setRadioMuted(muted: Boolean) {}
+
+    /** What the head unit tells the radio about its claimed input ([externalRadioAudio] bridges only). */
+    interface RadioSourceListener {
+        /** Another source took the input, or the audio focus was lost: the radio stops. */
+        fun onRadioSourceLost()
+
+        /** The unit goes to sleep (ACC off): tuner off, the claim kept. */
+        fun onRadioSuspended()
+
+        /** Back from sleep with the radio input: the radio plays again. */
+        fun onRadioResumed()
+    }
+
+    fun setRadioSourceListener(listener: RadioSourceListener?) {}
+
     companion object {
         fun create(context: Context): HeadUnitBridge =
             if (isInstalled(context, "org.librehu.service")) LibreHuBridge(context) else NoHeadUnit

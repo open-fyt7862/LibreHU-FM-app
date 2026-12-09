@@ -278,4 +278,6 @@
     <string name="info_others">Kode, sumber daya, dan data proyek lain</string>
     <string name="info_others_hint">Ketuk salah satu untuk membaca lisensinya.</string>
     <string name="info_close">Tutup</string>
+    <string name="error_radio_source">Head unit menolak input radio: %1$s</string>
+    <string name="set_audio_external">Input head unit</string>
 </resources>

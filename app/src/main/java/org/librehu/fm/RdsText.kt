@@ -43,6 +43,21 @@ object RdsText {
         return sb.toString()
     }
 
+    /**
+     * The other way: text a radio HAL already decoded, back to RDS bytes, so it goes through [decode] like the
+     * driver's (one byte per character, positions kept for the RT+ tags). A character outside the RDS table becomes a
+     * space.
+     */
+    fun encode(text: String): ByteArray =
+        ByteArray(text.length) { i ->
+            val ch = text[i]
+            when {
+                ch == '\u00AD' -> 0x1F
+                ch.code in 0x20..0x7E -> ch.code
+                else -> HIGH.indexOf(ch).let { if (it < 0) 0x20 else 0x80 + it }
+            }.toByte()
+        }
+
     /** For display: no soft hyphen, no repeated spaces. */
     fun clean(text: String): String = text.replace("­", "").trim().replace(Regex("\\s+"), " ")
 

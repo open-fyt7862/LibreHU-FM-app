@@ -158,21 +158,25 @@ fun SettingsScreen(
                 }
 
                 Section(stringResource(R.string.set_audio)) {
-                    Hint(stringResource(R.string.set_audio_hint))
-                    Choices(
-                        listOf(
-                            AudioMode.AUTO to stringResource(R.string.set_audio_auto),
-                            AudioMode.PATCH to stringResource(R.string.set_audio_patch),
-                            AudioMode.RENDER to stringResource(R.string.set_audio_render),
-                        ),
-                        s.audioMode,
-                    ) { m -> update { it.copy(audioMode = m) } }
+                    // On a head unit that switches the radio's input itself, there is no path to choose.
+                    if (!radio.externalAudio) {
+                        Hint(stringResource(R.string.set_audio_hint))
+                        Choices(
+                            listOf(
+                                AudioMode.AUTO to stringResource(R.string.set_audio_auto),
+                                AudioMode.PATCH to stringResource(R.string.set_audio_patch),
+                                AudioMode.RENDER to stringResource(R.string.set_audio_render),
+                            ),
+                            s.audioMode,
+                        ) { m -> update { it.copy(audioMode = m) } }
+                    }
                     Hint(
                         stringResource(
                             R.string.set_audio_current,
                             when (radio.audioPath) {
                                 FmAudio.Path.PATCH -> stringResource(R.string.set_audio_patch)
                                 FmAudio.Path.RENDER -> stringResource(R.string.set_audio_render)
+                                FmAudio.Path.EXTERNAL -> stringResource(R.string.set_audio_external)
                                 FmAudio.Path.NONE -> stringResource(R.string.off)
                             },
                         ),

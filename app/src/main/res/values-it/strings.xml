@@ -279,4 +279,6 @@
     <string name="info_others">Codice, risorse e dati di altri progetti</string>
     <string name="info_others_hint">Toccane uno per leggerne la licenza.</string>
     <string name="info_close">Chiudi</string>
+    <string name="error_radio_source">L\'autoradio ha rifiutato l\'ingresso radio: %1$s</string>
+    <string name="set_audio_external">Ingresso dell\'autoradio</string>
 </resources>

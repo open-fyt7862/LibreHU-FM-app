@@ -279,4 +279,6 @@
     <string name="info_others">Código, recursos e dados de outros projetos</string>
     <string name="info_others_hint">Toque em um para ler a licença.</string>
     <string name="info_close">Fechar</string>
+    <string name="error_radio_source">A central multimídia recusou a entrada do rádio: %1$s</string>
+    <string name="set_audio_external">Entrada da central multimídia</string>
 </resources>

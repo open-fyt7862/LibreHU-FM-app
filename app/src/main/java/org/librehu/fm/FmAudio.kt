@@ -22,7 +22,16 @@ import java.lang.reflect.Array as JArray
 class FmAudio(
     private val muteChip: (Boolean) -> Unit,
 ) {
-    enum class Path { NONE, PATCH, RENDER }
+    /**
+     * EXTERNAL: the tuner feeds an analog input of the head unit's sound processor (FYT UIS7862), switched by the head
+     * unit: no patch, no capture, and no silent track either (FYT's firmware would treat a playing track as an
+     * Android player and switch the input away from the radio). [muteChip] then mutes that input.
+     */
+    enum class Path { NONE, PATCH, RENDER, EXTERNAL }
+
+    /** Set by the service when the head-unit bridge switches the radio's sound itself. */
+    @Volatile
+    var external: Boolean = false
 
     @Volatile
     private var running = false
@@ -41,7 +50,7 @@ class FmAudio(
     var volume: Float = 1f
         set(value) {
             field = value
-            if (path == Path.PATCH) muteChip(value == 0f) else track?.setVolume(value)
+            if (path == Path.PATCH || path == Path.EXTERNAL) muteChip(value == 0f) else track?.setVolume(value)
         }
 
     @Volatile
@@ -49,12 +58,19 @@ class FmAudio(
 
     /** Hardware patch, before the chip powers up like Jancar's `FmService.powerUp`. */
     fun preparePatch(mode: AudioMode) {
-        if (patch == null && mode != AudioMode.RENDER) patch = HwPatch.create()
+        if (patch == null && mode != AudioMode.RENDER && !external) patch = HwPatch.create()
     }
 
     fun start(mode: AudioMode) {
         if (running) return
         lastError = ""
+        if (external) {
+            // The audio mode setting does not apply: the head unit switches the input.
+            running = true
+            path = Path.EXTERNAL
+            Log.i(TAG, "audio path: $path")
+            return
+        }
         preparePatch(mode)
         if (patch == null && mode == AudioMode.PATCH) {
             // Forced hardware path (settings): no silent fallback, the user tests this path.
