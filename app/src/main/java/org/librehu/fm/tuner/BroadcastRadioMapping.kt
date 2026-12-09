@@ -64,6 +64,17 @@ object BroadcastRadioMapping {
         return intArrayOf(y.toInt(), mo.toInt(), d.toInt(), h.toInt(), mi.toInt(), if (sign == "-") 1 else 0, halfHours)
     }
 
+    /**
+     * Lowest FM channel of a TEF668x HAL region, in 100 kHz units (the HAL's presets, radio_core.cpp): AMERICAS starts
+     * at 87.9 MHz, where the app's Americas plan starts at 87.5.
+     */
+    fun halLowLimit(region: String): Int =
+        when (region) {
+            "AMERICAS" -> 879
+            "JAPAN" -> 760
+            else -> 875
+        }
+
     /** True when [found] lies on [region]'s channel raster ([low]..[high] in 100 kHz units, every [space] steps). */
     fun onRaster(
         foundKhz: Int,

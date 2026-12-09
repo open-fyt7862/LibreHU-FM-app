@@ -56,6 +56,9 @@ interface HeadUnitBridge {
 
         /** Back from sleep with the radio input: the radio plays again. */
         fun onRadioResumed()
+
+        /** The head unit could not switch its input (sound processor error): shown; the tuner rests, the claim stays. */
+        fun onRadioSourceError(reason: String)
     }
 
     fun setRadioSourceListener(listener: RadioSourceListener?) {}

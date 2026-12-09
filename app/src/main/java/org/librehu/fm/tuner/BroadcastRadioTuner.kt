@@ -33,6 +33,8 @@ class BroadcastRadioTuner private constructor(
     private val manager: RadioManager?,
     private val module: RadioManager.ModuleProperties?,
     override val loadError: Throwable?,
+    /** The open TEF668x HAL (FYT UIS7862): its sound is an analog input that only the head unit switches. */
+    val isTef668x: Boolean,
 ) : FmTuner {
     override val name = "BroadcastRadioTuner(${module?.let { "${it.getImplementor()} / ${it.getServiceName()}" }})"
 
@@ -69,117 +71,153 @@ class BroadcastRadioTuner private constructor(
     private var read = RdsSnapshot()
     private var readFreq = 0
 
-    private val callback =
-        object : RadioTuner.Callback() {
-            override fun onProgramInfoChanged(info: RadioManager.ProgramInfo) = programInfo(info)
+    /** The service wants a session open (between [openDev] and [closeDev]): a lost one is opened again. */
+    @Volatile
+    private var wanted = false
 
-            override fun onTuneFailed(
-                result: Int,
-                selector: ProgramSelector?,
-            ) {
-                Log.w(TAG, "tune failed: $result")
-                synchronized(lock) {
-                    lastFail = result
-                    failSeq++
-                    lock.notifyAll()
-                }
-            }
+    /** Powered (between [powerUp] and [powerDown]): a reopened session gets the keep-alive again. */
+    @Volatile
+    private var powered = false
 
-            override fun onError(status: Int) {
-                // The HAL or its service died: the next call opens a new session.
-                Log.e(TAG, "tuner error $status: session closed")
-                session = null
-                synchronized(lock) {
-                    lastFail = RadioTuner.TUNER_RESULT_CANCELED
-                    failSeq++
-                    lock.notifyAll()
-                }
+    /** Number of the current session: events from an older one (closed or lost) are ignored. */
+    @Volatile
+    private var generation = 0
+
+    /** Where this power cycle last tuned or sought to (kHz), or 0: lets the re-tune after a seek skip the HAL. */
+    @Volatile
+    private var placedKhz = 0
+
+    /** One callback per session, so that a dead session's late events cannot touch the next one. */
+    private inner class SessionCallback(
+        private val gen: Int,
+    ) : RadioTuner.Callback() {
+        override fun onProgramInfoChanged(info: RadioManager.ProgramInfo) {
+            if (gen == generation) programInfo(info)
+        }
+
+        override fun onTuneFailed(
+            result: Int,
+            selector: ProgramSelector?,
+        ) {
+            if (gen != generation) return
+            Log.w(TAG, "tune failed: $result")
+            synchronized(lock) {
+                lastFail = result
+                failSeq++
+                lock.notifyAll()
             }
         }
 
-    override fun openDev(): Boolean {
-        if (session != null) return true
-        val m = manager ?: return false
-        val mod = module ?: return false
-        session =
-            try {
-                m.openTuner(mod.getId(), null, true, callback, handler)
-            } catch (e: Exception) {
-                Log.e(TAG, "openTuner: ${e.message}")
-                null
+        override fun onError(status: Int) {
+            if (gen != generation) return
+            // The framework also reports every onTuneFailed here (cancelled, scan timeout...): already handled. Only a
+            // hardware failure or a dead service ends the session.
+            if (status != ERROR_HARDWARE_FAILURE && status != ERROR_SERVER_DIED) return
+            Log.e(TAG, "tuner error $status: session lost, opened again on the next call")
+            dropSession()
+            synchronized(lock) {
+                lastFail = RadioTuner.TUNER_RESULT_CANCELED
+                failSeq++
+                lock.notifyAll()
             }
-        session?.let { setParameter(KEY_REGION, region) }
-        Log.i(TAG, "session ${if (session != null) "open" else "refused"}; HAL status ${parameter(KEY_STATUS)}")
-        return session != null
+        }
+    }
+
+    override fun openDev(): Boolean {
+        wanted = true
+        return session() != null
     }
 
     override fun closeDev(): Boolean {
+        wanted = false
+        powered = false
         stopKeepAlive()
-        session?.close()
-        session = null
+        dropSession()
         return true
     }
 
     override fun powerUp(frequency: Float): Boolean {
-        if (!openDev()) return false
+        if (session() == null) return false
+        powered = true
         setParameter(KEY_POWER, "1")
         startKeepAlive()
-        // The HAL powers and patches the chip on the first tune.
+        // The HAL powers and patches the chip on a tune: always send it, even to the frequency it last reported.
+        placedKhz = 0
         return tune(frequency)
     }
 
     override fun powerDown(type: Int): Boolean {
+        powered = false
         stopKeepAlive()
         setParameter(KEY_POWER, "0")
+        forget()
         return true
     }
 
     override fun tune(frequency: Float): Boolean {
-        val s = session ?: return false
+        val s = session() ?: return false
         val target = BroadcastRadioMapping.khz(frequency)
-        // Already there (the service tunes again to what a seek found): a HAL that reports changes only would not
-        // answer, and the wait would time out.
-        if (synchronized(lock) { tuned && freqKhz == target && infoSeq > 0 }) return true
+        // Already there in this power cycle (the service tunes again to what a seek found): a HAL that reports changes
+        // only would not answer, and the wait would time out.
+        if (placedKhz == target) return true
         val (seq, fails) = marks()
         try {
             s.tune(ProgramSelector.createAmFmSelector(RadioManager.BAND_FM, target))
         } catch (e: Exception) {
+            // UnsupportedOperationException: outside the HAL's band; IllegalArgumentException: off its raster.
             Log.w(TAG, "tune $target kHz: ${e.message}")
             return false
         }
-        return waitFor(TUNE_TIMEOUT_MS, seq, fails) { freqKhz == target }
+        val ok = waitFor(TUNE_TIMEOUT_MS, seq, fails) { freqKhz == target }
+        if (ok) placedKhz = target
+        return ok
     }
 
     override fun seek(
         frequency: Float,
         up: Boolean,
     ): Float {
-        val s = session ?: return frequency
-        val start = BroadcastRadioMapping.khz(frequency)
+        val s = session() ?: return frequency
+        // The HAL seeks from where it is, which may differ from the caller's frequency after a failed tune.
+        val start = synchronized(lock) { if (freqKhz > 0) freqKhz else BroadcastRadioMapping.khz(frequency) }
         val (seq, fails) = marks()
         val dir = if (up) RadioTuner.DIRECTION_UP else RadioTuner.DIRECTION_DOWN
-        try {
-            // seek() is API 34+; before, scan() does the same.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) s.seek(dir, true) else s.scan(dir, true)
-        } catch (e: Exception) {
-            Log.w(TAG, "seek: ${e.message}")
+        val rc =
+            try {
+                // seek() is API 34+; before, scan() does the same.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) s.seek(dir, true) else s.scan(dir, true)
+            } catch (e: Exception) {
+                Log.w(TAG, "seek: ${e.message}")
+                return frequency
+            }
+        if (rc != RadioManager.STATUS_OK) {
+            Log.w(TAG, "seek refused: $rc")
             return frequency
         }
         val found = waitFor(SEEK_TIMEOUT_MS, seq, fails) { freqKhz != start }
-        return if (found) BroadcastRadioMapping.mhz(synchronized(lock) { freqKhz }) else frequency
+        if (!found) return frequency
+        val f = synchronized(lock) { freqKhz }
+        placedKhz = f
+        return BroadcastRadioMapping.mhz(f)
     }
 
     /** Seek up through the whole band from its lower limit; stops at the first station found again. */
     override fun autoScan(): ShortArray? {
         scanStopped = false
-        if (!tune(BroadcastRadioMapping.mhz(regionLow * 100))) return null
+        val low = regionLow * 100
+        if (!tune(BroadcastRadioMapping.mhz(low))) return null
         val found = mutableListOf<Short>()
-        var at = regionLow * 100
-        repeat(MAX_SCAN_STATIONS) {
-            if (scanStopped) return@repeat
+        // A station on the lowest channel: the seeks below start from it and would only find it again on the wrap.
+        if (synchronized(lock) { tuned }) found += BroadcastRadioMapping.hundredKhz(low)
+        var at = low
+        while (!scanStopped) {
+            if (found.size >= MAX_SCAN_STATIONS) {
+                Log.w(TAG, "scan stopped at $MAX_SCAN_STATIONS stations")
+                break
+            }
             val next = BroadcastRadioMapping.khz(seek(BroadcastRadioMapping.mhz(at), true))
             // Nothing found, or the seek wrapped around the band end: the scan is over.
-            if (next <= at) return found.toShortArray()
+            if (next <= at) break
             if (BroadcastRadioMapping.onRaster(next, regionLow, regionHigh, regionSpace)) {
                 found += BroadcastRadioMapping.hundredKhz(next)
             }
@@ -188,13 +226,68 @@ class BroadcastRadioTuner private constructor(
         return found.toShortArray()
     }
 
+    /** From any thread: the cancel itself goes to the callback thread, as it can wait behind a running HAL call. */
     override fun stopScan(): Boolean {
         scanStopped = true
-        try {
-            session?.cancel()
-        } catch (_: Exception) {
+        handler.post {
+            try {
+                session?.cancel()
+            } catch (_: Exception) {
+            }
         }
         return true
+    }
+
+    override fun release() {
+        closeDev()
+        keepAlive.shutdownNow()
+        callbackThread.quitSafely()
+    }
+
+    /** The open session, opening it again if it was lost while the service wanted it. */
+    private fun session(): RadioTuner? {
+        session?.let { return it }
+        if (!wanted) return null
+        val m = manager ?: return null
+        val mod = module ?: return null
+        val gen = ++generation
+        val s =
+            try {
+                m.openTuner(mod.getId(), null, true, SessionCallback(gen), handler)
+            } catch (e: Exception) {
+                Log.e(TAG, "openTuner: ${e.message}")
+                null
+            }
+        session = s
+        if (s != null) {
+            setParameter(KEY_REGION, region)
+            if (powered) setParameter(KEY_POWER, "1")
+        }
+        Log.i(TAG, "session ${if (s != null) "open" else "refused"}; HAL status ${parameter(KEY_STATUS)}")
+        return s
+    }
+
+    private fun dropSession() {
+        val s = session
+        session = null
+        generation++
+        forget()
+        try {
+            s?.close()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** What the HAL reported no longer holds (powered down or session gone). */
+    private fun forget() {
+        placedKhz = 0
+        synchronized(lock) {
+            freqKhz = 0
+            tuned = false
+            stereo = false
+            quality = 0
+            rds = RdsSnapshot()
+        }
     }
 
     override fun setRds(on: Boolean): Int {
@@ -246,10 +339,11 @@ class BroadcastRadioTuner private constructor(
         deemphasis75: Boolean,
     ) {
         region = BroadcastRadioMapping.halRegion(low, high, space, deemphasis75)
-        regionLow = low
+        // The HAL's band may start higher than the app's (AMERICAS: 87.9 MHz, not 87.5): scan from where it can tune.
+        regionLow = maxOf(low, BroadcastRadioMapping.halLowLimit(region))
         regionHigh = high
         regionSpace = space
-        if (low < 875 && region == "AMERICAS") Log.w(TAG, "the HAL has no extended band: tuning starts at 87.9 MHz")
+        if (regionLow != low) Log.w(TAG, "the HAL's $region band starts at ${regionLow / 10.0} MHz, not ${low / 10.0}")
         if (session != null) setParameter(KEY_REGION, region)
     }
 
@@ -259,7 +353,8 @@ class BroadcastRadioTuner private constructor(
 
     override fun getSignal(): IntArray? =
         synchronized(lock) {
-            if (!tuned) null else intArrayOf(BroadcastRadioMapping.dbmFromQuality(quality), if (stereo) 1 else 0)
+            // Any program info for the current station: the HAL's "tuned" flag means "strong enough to stop a seek".
+            if (freqKhz == 0) null else intArrayOf(BroadcastRadioMapping.dbmFromQuality(quality), if (stereo) 1 else 0)
         }
 
     override fun setForceMono(mono: Boolean): Boolean = !mono
@@ -387,6 +482,9 @@ class BroadcastRadioTuner private constructor(
 
     companion object {
         private const val TAG = "LibreHU-FM-BR"
+        // RadioTuner.ERROR_* (framework values; the stand-ins do not declare them).
+        private const val ERROR_HARDWARE_FAILURE = 0
+        private const val ERROR_SERVER_DIED = 1
         private const val TUNE_TIMEOUT_MS = 3_000L
 
         // A full-band seek with nothing on air takes about a second per MHz on the TEF668x HAL.
@@ -424,6 +522,7 @@ class BroadcastRadioTuner private constructor(
                 probe?.manager,
                 probe?.module,
                 if (probe == null) IllegalStateException("No broadcastradio FM module") else null,
+                probe?.isTef668x == true,
             )
     }
 }

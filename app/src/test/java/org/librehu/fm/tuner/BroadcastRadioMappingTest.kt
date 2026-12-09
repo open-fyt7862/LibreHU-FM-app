@@ -11,6 +11,14 @@ import org.librehu.fm.Region
 
 class BroadcastRadioMappingTest {
     @Test
+    fun halLowLimitPerRegion() {
+        // Android's ITU-2 band starts at 87.9 MHz; the HAL refuses to tune below it.
+        assertEquals(879, BroadcastRadioMapping.halLowLimit("AMERICAS"))
+        assertEquals(760, BroadcastRadioMapping.halLowLimit("JAPAN"))
+        assertEquals(875, BroadcastRadioMapping.halLowLimit("EUROPE"))
+    }
+
+    @Test
     fun frequenciesRoundTripThroughKhz() {
         assertEquals(98_100, BroadcastRadioMapping.khz(98.1f))
         assertEquals(87_900, BroadcastRadioMapping.khz(87.9f))

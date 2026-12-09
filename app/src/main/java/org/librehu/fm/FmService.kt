@@ -58,6 +58,7 @@ import org.librehu.fm.dab.DabStatus
 import org.librehu.fm.dab.dabLine
 import org.librehu.fm.dab.serviceKey
 import org.librehu.fm.headunit.HeadUnitBridge
+import org.librehu.fm.tuner.BroadcastRadioTuner
 import org.librehu.fm.tuner.FmTuner
 import org.librehu.fm.tuner.MtkTuner
 import org.librehu.fm.tuner.Tuners
@@ -425,12 +426,18 @@ class FmService : Service() {
     }
 
     override fun onDestroy() {
-        chip.execute { if (state.value.poweredOn || standby) powerDownChip() }
+        // No more head-unit events: they would queue work on the chip thread after its shutdown.
+        bridge.setRadioSourceListener(null)
+        // On the chip thread, after the power-down: the claim on the head unit's input is released before the bridge.
+        chip.execute {
+            if (state.value.poweredOn || standby) powerDownChip()
+            bridge.release()
+            tuner.release()
+        }
         chip.shutdown()
         web.release()
         network?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         session.release()
-        bridge.release()
         scope.cancel()
         super.onDestroy()
     }
@@ -672,20 +679,26 @@ class FmService : Service() {
                 return@execute
             }
             if (state.value.poweredOn) return@execute
+            setBusy(true)
             // The head unit may be reached asynchronously: know whether it switches the radio's input before starting.
             bridge.awaitReady(BRIDGE_READY_MS)
             if (audio.external != bridge.externalRadioAudio) {
                 audio.external = bridge.externalRadioAudio
                 _state.update { it.copy(externalAudio = audio.external) }
             }
+            // The TEF668x tuner's sound is an analog input only the head unit can switch: without that, silence.
+            if ((tuner as? BroadcastRadioTuner)?.isTef668x == true && !audio.external) {
+                fail(getString(R.string.error_radio_source, "LibreHU-service with the FYT profile is needed"))
+                return@execute
+            }
             if (!bridge.managesAudioFocus && !requestFocus()) {
                 fail(getString(R.string.error_focus))
                 return@execute
             }
-            setBusy(true)
             // External input (FYT): take it first, muted, so nothing else is heard switching over.
             if (audio.external) {
                 bridge.claimRadioSource()?.let { reason ->
+                    abandonFocus()
                     fail(getString(R.string.error_radio_source, reason))
                     return@execute
                 }
@@ -747,6 +760,9 @@ class FmService : Service() {
         if (state.value.announcing) endAnnouncement()
         stopRds()
         audio.stop()
+        // Head unit first (INTERFACES.md order: release the source, then the chip), so its input switches away from
+        // the tuner before the tuner goes quiet.
+        bridge.onRadioOff()
         tuner.setRds(false)
         tuner.powerDown(0)
         if (deviceOpen) {
@@ -754,7 +770,6 @@ class FmService : Service() {
             deviceOpen = false
         }
         clearFmPreStop()
-        bridge.onRadioOff()
         abandonFocus()
         standby = false
         suspended = false
@@ -790,7 +805,7 @@ class FmService : Service() {
     /** Another source plays: sound off and focus given back; chip, RDS and antenna kept (chip thread). */
     private fun enterStandby() {
         audio.stop()
-        tuner.setMute(true)
+        muteRadio(true)
         abandonFocus()
         standby = true
         _state.update { it.copy(poweredOn = false, standby = true, busy = false, audioPath = FmAudio.Path.NONE) }
@@ -805,7 +820,7 @@ class FmService : Service() {
             return
         }
         standby = false
-        tuner.setMute(false)
+        muteRadio(false)
         audio.start(settings.value.audioMode)
         _state.update { it.copy(poweredOn = true, standby = false, error = "", audioPath = audio.path) }
     }
@@ -823,7 +838,7 @@ class FmService : Service() {
         if (!settings.value.trafficAnnouncements || state.value.announcing || taBlocked) return
         if (standby) {
             if (!requestTaFocus()) return
-            tuner.setMute(false)
+            muteRadio(false)
             audio.start(settings.value.audioMode)
         } else if (state.value.poweredOn) {
             taVolume = audio.volume
@@ -849,7 +864,7 @@ class FmService : Service() {
 
     private fun endAnnouncement() {
         if (standby) {
-            tuner.setMute(true)
+            muteRadio(true)
             audio.stop()
             abandonTaFocus()
             _state.update { it.copy(announcing = false, audioPath = FmAudio.Path.NONE) }
@@ -990,13 +1005,19 @@ class FmService : Service() {
      * the audio is ducked to nothing (focus loss mutes the chip on the hardware path).
      */
     private fun unmuteAfterTune() {
-        if (audio.volume > 0f) tuner.setMute(false)
+        if (audio.volume > 0f) muteRadio(false)
+    }
+
+    /** Mute the radio's sound where it is: the head unit's input (external) or the chip (chip thread). */
+    private fun muteRadio(mute: Boolean) {
+        if (audio.external) bridge.setRadioMuted(mute) else tuner.setMute(mute)
     }
 
     private fun tune(frequency: Int) =
         chip.execute {
             val f = Band.clamp(frequency)
-            if (state.value.poweredOn || standby) {
+            // Asleep (head unit suspended): only remember it; the resume tunes there and powers the tuner up.
+            if ((state.value.poweredOn && !suspended) || standby) {
                 if (!tuner.tune(Band.mhz(f))) Log.w(TAG, "tune $f failed")
                 unmuteAfterTune()
             }
@@ -1005,7 +1026,7 @@ class FmService : Service() {
 
     private fun seek(up: Boolean) =
         chip.execute {
-            if (!state.value.poweredOn) return@execute
+            if (!state.value.poweredOn || suspended) return@execute
             setBusy(true)
             val found = tuner.seek(Band.mhz(state.value.frequency), up)
             val f = (found * 10).roundToInt()
@@ -1019,7 +1040,7 @@ class FmService : Service() {
 
     private fun scan() =
         chip.execute {
-            if (!state.value.poweredOn) return@execute
+            if (!state.value.poweredOn || suspended) return@execute
             _state.update { it.copy(scanning = true) }
             tuner.setRds(false)
             val found = tuner.autoScan()
@@ -1268,6 +1289,7 @@ class FmService : Service() {
                     stopRds()
                     tuner.powerDown(0)
                     suspended = true
+                    _state.update { it.copy(rssi = null, stereo = false) }
                 }
 
             override fun onRadioResumed() =
@@ -1277,11 +1299,26 @@ class FmService : Service() {
                     val f = state.value.frequency
                     Log.i(TAG, "head unit awake: back on ${Band.format(f)}")
                     if (!tuner.powerUp(Band.mhz(f))) {
+                        // Off for good: the claim is released and play starts over.
+                        powerDownChip()
                         fail(getString(R.string.error_power_up))
                         return@execute
                     }
                     bridge.setRadioMuted(false)
                     startRds()
+                }
+
+            override fun onRadioSourceError(reason: String) =
+                chip.execute {
+                    // The head unit cannot switch its input: say so, tuner off (no keep-alive), the claim kept so that
+                    // a later resume or play can retry.
+                    Log.w(TAG, "radio input error: $reason")
+                    if (state.value.poweredOn && !suspended) {
+                        stopRds()
+                        tuner.powerDown(0)
+                        suspended = true
+                    }
+                    fail(getString(R.string.error_radio_source, reason))
                 }
         }
 

@@ -34,6 +34,8 @@ object FmLog {
             appendLine("build ${Build.FINGERPRINT}")
             appendLine()
             appendLine("== Radio ==")
+            val tuner = org.librehu.fm.tuner.Tuners.current
+            appendLine("tuner: ${tuner?.name ?: "(not started)"}, ${tuner?.loadError?.let { "error: $it" } ?: "ready"}")
             appendLine("native library: ${FmNative.loadError?.toString() ?: "loaded"}")
             val dev = File("/dev/fm")
             appendLine("/dev/fm: exists=${dev.exists()} read=${dev.canRead()} write=${dev.canWrite()}")
